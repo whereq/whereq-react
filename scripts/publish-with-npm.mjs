@@ -125,15 +125,17 @@ try {
   // identity, so the publish would fail with ENEEDAUTH. There is no token to
   // fall back on any more, so remove the placeholder.
   const authKey = "//" + "registry.npmjs.org" + "/:_authToken";
-  const dropped = spawnSync(
-    process.execPath,
-    [npmCliPath(), "config", "delete", authKey, "--location=user"],
-    { stdio: "inherit" },
-  );
-  if (dropped.status !== 0) {
-    console.log(
-      "::notice::could not remove the npm auth placeholder - continuing, npm will report if it matters",
+  for (const key of [authKey, "always-auth"]) {
+    const dropped = spawnSync(
+      process.execPath,
+      [npmCliPath(), "config", "delete", key, "--location=user"],
+      { stdio: "inherit" },
     );
+    if (dropped.status !== 0) {
+      console.log(
+        `::notice::could not remove the npm config entry "${key}" - continuing, npm will report if it matters`,
+      );
+    }
   }
 
   await writeFile(
@@ -146,6 +148,14 @@ try {
     const child = spawn(process.execPath, [cli, "publish"], {
       cwd: repoRoot,
       stdio: "inherit",
+      env: {
+        ...process.env,
+        // `packageManager` now says npm, and pnpm refuses to run in a project
+        // pinned to another package manager. Nothing in the publish path needs
+        // pnpm any more - the build script is plain npm - but relax the check
+        // so a stray pnpm call cannot fail the publish.
+        npm_config_package_manager_strict: "false",
+      },
     });
     child.on("error", reject);
     child.on("close", resolve);
