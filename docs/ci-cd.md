@@ -89,7 +89,7 @@ Every release follows the same two-PR rhythm:
                                                                        ✓ done
 ```
 
-You never `npm publish` from your machine. Credentials live in CI as `NPM_TOKEN`.
+You never `npm publish` from your machine. The publish runs in CI through npm trusted publishing (OIDC) — there is no npm token to keep.
 
 ---
 
@@ -389,17 +389,17 @@ bin/release.sh tag      →  runs on main         →  ends with annotated vX.Y.
 The `publish` step is:
 - `pnpm run release` (from `package.json`): `pnpm run build && changeset publish`
 - `pnpm run build`: tsup bundles ESM + CJS + `.d.ts`, then `scripts/prepend-use-client.mjs` prepends `"use client"`
-- `changeset publish`: uploads `./dist/` to the npm registry using `NODE_AUTH_TOKEN=$NPM_TOKEN`, with `NPM_CONFIG_PROVENANCE=true` for OIDC attestation
+- `scripts/publish-with-npm.mjs`: points changesets at the npm CLI (changesets would otherwise publish with pnpm, which has no OIDC support), drops setup-node's auth placeholder, and runs `changeset publish`
+- `changeset publish`: uploads `./dist/` to the npm registry with `npm publish`, authenticated by the runner's OIDC identity — npm mints a short-lived publish token and the provenance attestation (`NPM_CONFIG_PROVENANCE=true`)
 - `changeset publish` also runs `git tag vX.Y.Z` (lightweight) and pushes it — that's why the script's `tag` subcommand is "optional polish" not "required for publishing"
 
 ### Required GitHub secrets
 
 | Secret | Purpose | Set once at |
 |---|---|---|
-| `NPM_TOKEN` | npm Automation token, scoped to `@whereq/react` with **Read and write (publish and stage)** permissions, **Bypass 2FA** enabled | repo → Settings → Secrets → Actions |
-| `CHANGESETS_TOKEN` | Fine-grained PAT, scoped to the repo with Contents R/W + Pull requests R/W. Needed so the bot's PR triggers CI (default `GITHUB_TOKEN` PRs don't) | same |
+| `CHANGESETS_TOKEN` | Fine-grained PAT, scoped to the repo with Contents R/W + Pull requests R/W. Needed so the bot's PR triggers CI (default `GITHUB_TOKEN` PRs don't) | repo → Settings → Secrets → Actions |
 
-If `NPM_TOKEN` ever gets the E404 ("Not Found") on PUT: regenerate the token, ensuring the package scope is explicit (`@whereq/react`, not just "All packages"). See [§9 Troubleshooting](#9-troubleshooting).
+There is **no `NPM_TOKEN`** — publishing goes through npm trusted publishing (OIDC). The trusted publisher on npmjs.com (package → Settings → Trusted publishing) names the GitHub organization `whereq`, the repository `whereq-react` and the workflow filename `release.yml`; the git ref is not part of that match.
 
 ---
 
@@ -457,14 +457,16 @@ States 4, 6, 8, 11 each need a human action. The rest is automation.
 
 ### E404 on `npm publish` ("PUT https://registry.npmjs.org/@whereq/react - Not found")
 
-The `NPM_TOKEN` secret doesn't have write access for `@whereq/react`. Common causes:
+The publish did not authenticate as the trusted publisher. Common causes:
 
 | Cause | Fix |
 |---|---|
-| Token was created under a different account/org than the package owner | Reissue the token under the correct account |
-| Granular token: package scope was left at default ("No access") | When generating, click **"Add packages and scopes"**, type `@whereq/react`, set permission to **Read and write (publish and stage)** |
-| Token is from before this package existed | Reissue |
-| 2FA is enabled on the token (CI can't enter the OTP) | Tick **"Bypass two-factor authentication"** when generating the granular token |
+| No trusted publisher is configured for `@whereq/react` | npmjs.com → package → Settings → Trusted publishing → add a GitHub Actions connection (org `whereq`, repo `whereq-react`, workflow `release.yml`) |
+| The workflow filename in the npm record does not match the file in `.github/workflows/` | The match is on the filename only and is case-sensitive. Fix the npm record, or rename the workflow to match it |
+| The job ran on a self-hosted runner | Trusted publishing supports GitHub-hosted runners only |
+| The job is missing `id-token: write` | Add it to the job's `permissions` |
+| setup-node's auth placeholder is still in place | Delete the `_authToken` entry before publishing, or npm sends the empty bearer token instead of doing the OIDC exchange |
+| The npm CLI is older than 11.5.1 | Use Node 24 (or `npm install -g npm@11`) |
 
 After fixing, **Re-run jobs** on the failed `release.yml` run in the Actions tab. Do NOT make a new commit just to retrigger.
 
@@ -502,14 +504,14 @@ The version in `package.json` is the same as a previous release. Either you doub
 4. **Always `bin/release.sh prepare`** — even for one-commit branches. It catches forgotten changesets and runs the green-bar for you.
 5. **Don't push directly to `main`.** The repo is branch-protected; it'll reject your push anyway, and if it didn't, the bot wouldn't get a chance to open its version PR.
 6. **For breaking changes, lead with the breaking impact in the changeset summary.** Example: `BREAKING: <Prop> renamed to <NewProp>. Codemod: …`.
-7. **Rotate `NPM_TOKEN` and `CHANGESETS_TOKEN` annually.** Tokens don't expire automatically; set calendar reminders.
+7. **Rotate `CHANGESETS_TOKEN` annually.** Tokens don't expire automatically; set calendar reminders. (There is no npm token to rotate — publishing uses OIDC.)
 8. **Watch the Actions tab after every merge.** Two workflow runs (`release.yml`, `docs.yml`) should appear. If one fails, that's the signal to investigate.
 
 ---
 
 ## 11. Security
 
-- **`NPM_TOKEN`** has publish rights for `@whereq/react`. Treat it like a production DB password. It's stored encrypted in GitHub Secrets and only injected into the `release.yml` job's env. It is **never** logged or echoed by the script.
+- **No npm token exists.** Publishing uses npm trusted publishing (OIDC): the runner's identity is exchanged for a short-lived registry token on every publish. There is no long-lived credential to leak, rotate or revoke — and npm's package settings are set to "Require two-factor authentication and disallow bypass 2fa tokens", so a token could not publish even if one were added back.
 - **`CHANGESETS_TOKEN`** is a GitHub PAT with Contents R/W + PRs R/W. Same handling.
 - **Provenance**: every release ships with an OIDC-signed provenance statement linking the npm tarball to the exact GitHub Actions run that built it. Consumers can verify the artifact's origin. `NPM_CONFIG_PROVENANCE=true` enables this — keep it on.
 - **Two-person review**: a bot PR + a feature PR means *two* humans (you + reviewer) approved any change before npm saw it. Don't bypass the PR UI even under time pressure.
@@ -528,6 +530,7 @@ The version in `package.json` is the same as a previous release. Either you doub
 | `.changeset/config.json` | Changesets config (`baseBranch: main`, `access: public`) |
 | `bin/release.sh` | Local helper: `prepare` and `tag` subcommands |
 | `scripts/prepend-use-client.mjs` | Post-build: adds `"use client"` to bundle for RSC compatibility |
+| `scripts/publish-with-npm.mjs` | Publish step: points changesets at the npm CLI so the publish can use OIDC trusted publishing |
 | `tsup.config.ts` | Bundle config (ESM + CJS + .d.ts) |
 | `RELEASING.md` | High-level release overview |
 | `CONTRIBUTING.md` | Contributor workflow (fork, branch, changeset, PR) |

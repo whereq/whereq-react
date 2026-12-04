@@ -3,7 +3,7 @@
 `@whereq/react` releases are fully automated by [Changesets](https://github.com/changesets/changesets).
 There is **one long-lived branch, `main`**. You never publish from a developer
 machine and you never push directly to `main` — everything goes through PRs, and
-CI does the publishing. npm credentials (`NPM_TOKEN`) live only in CI.
+CI does the publishing. It publishes through npm trusted publishing (OIDC) - there is no npm token anywhere.
 
 > 📖 **Looking for the full reference?** See
 > [docs/ci-cd.md](./docs/ci-cd.md) — the comprehensive pipeline doc covering every
@@ -61,9 +61,12 @@ Watch it at <https://github.com/whereq/whereq-react/actions>.
 
 ## One-time setup
 
-1. **npm org + token** — create the `whereq` org on npmjs.com, generate an
-   **Automation** access token, and add it as the repo secret **`NPM_TOKEN`**
-   (Settings → Secrets and variables → Actions).
+1. **npm org + trusted publisher** — create the `whereq` org on npmjs.com, then
+   on the package page (Settings → Trusted publishing) add a **GitHub Actions**
+   connection: organization `whereq`, repository `whereq-react`, workflow
+   filename `release.yml`, and tick **Allow npm publish**. There is no npm
+   token: the runner proves its identity with OIDC and npm mints a short-lived
+   publish token in return.
 2. **PAT for the version PR** — create a fine-grained Personal Access Token scoped
    to this repo with **Contents: read/write** and **Pull requests: read/write**,
    and add it as the repo secret **`CHANGESETS_TOKEN`**. This is required so the

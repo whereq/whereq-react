@@ -71,7 +71,7 @@ Single-branch model driven by **Changesets** (see `RELEASING.md`). There is one 
 - Feature branches → PR into `main`. Record every user-facing change with `pnpm changeset` (drives the version bump + CHANGELOG); commit the `.changeset/*.md` file with the PR.
 - PR-only: `main` is protected; nobody pushes to it directly (including releases). `.github/workflows/release.yml` (the `changesets/action`) runs on push to `main`: with pending changesets it opens/updates a **"release: version packages"** PR (bump + CHANGELOG); with **no** pending changesets it runs `pnpm run release` (`build` + `changeset publish`) → publishes to npm with provenance, pushes the `vX.Y.Z` tag, creates a GitHub Release.
 - **Releasing = merging that version PR.** The action uses the `CHANGESETS_TOKEN` PAT so the version PR triggers CI (the default `GITHUB_TOKEN` wouldn't). See `RELEASING.md`.
-- `pnpm run release` = `tsup` build + `changeset publish`. Publish credentials live only in CI (`NPM_TOKEN`); provenance via OIDC (`NPM_CONFIG_PROVENANCE`).
+- `pnpm run release` = `tsup` build + `node scripts/publish-with-npm.mjs`. Publishing goes through **npm trusted publishing (OIDC)** - there is no npm token in this repo or on any machine. The npm CLI on the runner does the OIDC exchange; `scripts/publish-with-npm.mjs` points changesets at npm (changesets would otherwise publish with pnpm, which has no OIDC support) and drops setup-node's auth placeholder.
 - `changeset publish` is idempotent (won't re-publish an existing version).
 
 ## Conventions
