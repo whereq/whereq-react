@@ -7,10 +7,20 @@ name: Release
 #   • If there are pending changesets, it opens/updates a "Version Packages" PR
 #     that bumps the version in package.json and writes CHANGELOG.md.
 #   • When that PR is merged (no changesets left), it runs `pnpm run release`
-#     (build + `changeset publish`) to publish to npm and pushes the git tags,
-#     then creates a GitHub Release for the published version.
+#     (build + publish to npm) and pushes the git tags, then creates a GitHub
+#     Release for the published version.
 #
-# npm credentials (NPM_TOKEN) live only in CI. Provenance is enabled via OIDC.
+# npm publishing goes through Trusted Publishing (OIDC): the runner proves its
+# identity with an OIDC token, npm exchanges it for a short-lived registry
+# token, and the publish is attributed to the workflow - not to a person and
+# not to a secret. There is no npm token in this repo's secrets and none on
+# any machine.
+#
+# The trusted publisher on npmjs.com is bound to this repository AND this
+# workflow filename, so renaming this file breaks publishing until the npm
+# side is updated. The git ref is not part of that match, so a branch push
+# publishes just as well as a tag.
+# See https://docs.npmjs.com/trusted-publishers/
 on:
   push:
     branches: [main]
@@ -22,7 +32,7 @@ concurrency:
 permissions:
   contents: write # push the version commit + tags, create the GitHub Release
   pull-requests: write # open/update the "Version Packages" PR
-  id-token: write # npm provenance (OIDC)
+  id-token: write # npm Trusted Publishing (OIDC) - REQUIRED
 
 jobs:
   release:
@@ -35,7 +45,11 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          # Node 24 is required: npm trusted publishing needs the npm CLI
+          # (>= 11.5.1) to do the OIDC exchange, and Node 24 is the line that
+          # ships npm 11.x. Node 20 ships npm 10.x, which cannot publish via
+          # OIDC at all.
+          node-version: 24
           cache: pnpm
           registry-url: https://registry.npmjs.org
 
@@ -56,5 +70,7 @@ jobs:
           # CI — PRs opened by the default GITHUB_TOKEN don't. Falls back to the
           # default token if no PAT is configured (publish still works either way).
           GITHUB_TOKEN: ${{ secrets.CHANGESETS_TOKEN || secrets.GITHUB_TOKEN }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          # npm mints the provenance attestation automatically when the publish
+          # goes through a trusted publisher, but ask for it explicitly so the
+          # package is never published without one.
           NPM_CONFIG_PROVENANCE: 'true'
