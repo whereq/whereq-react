@@ -64,9 +64,12 @@ Watch it at <https://github.com/whereq/whereq-react/actions>.
 1. **npm org + trusted publisher** — create the `whereq` org on npmjs.com, then
    on the package page (Settings → Trusted publishing) add a **GitHub Actions**
    connection: organization `whereq`, repository `whereq-react`, workflow
-   filename `release.yml`, and tick **Allow npm publish**. There is no npm
-   token: the runner proves its identity with OIDC and npm mints a short-lived
-   publish token in return.
+   filename `release.yml`, and tick **Allow npm publish** and **Allow npm
+   dist-tag**. There is no npm token: the runner proves its identity with OIDC
+   and npm mints a short-lived publish token in return. Then set **Publishing
+   access** to *"Require two-factor authentication and disallow bypass 2fa
+   tokens"* and save — with that set, a token could not publish even if one
+   were added back.
 2. **PAT for the version PR** — create a fine-grained Personal Access Token scoped
    to this repo with **Contents: read/write** and **Pull requests: read/write**,
    and add it as the repo secret **`CHANGESETS_TOKEN`**. This is required so the
