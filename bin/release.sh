@@ -13,7 +13,8 @@
 #          - dirty + any unpushed               → stage everything; soft-reset
 #                                                 onto origin/main; collapse to
 #                                                 ONE commit with default message
-#                                                 (opens in $EDITOR for review)
+#                                                 (opens in $GIT_EDITOR / $EDITOR
+#                                                  for review)
 #          - clean + N unpushed                 → squash N to 1 + push
 #          - dirty + N unpushed                 → stage + squash to 1 + push
 #          - clean + 1 unpushed                 → push the existing commit
@@ -189,7 +190,9 @@ derive_branch_intent() {
 
 # Default commit message: if HEAD is already 1 commit ahead of origin,
 # preserve that commit's subject. Otherwise synthesise "feat(<scope>): pending
-# changes". The user reviews / edits this in $EDITOR before the commit lands.
+# changes". The user reviews / edits this in $GIT_EDITOR / $EDITOR before the
+# commit lands — GIT_EDITOR wins, because git reads it before core.editor
+# and a global "core.editor = vim" would otherwise swallow the run.
 build_default_commit_msg() {
   local branch="$1"
   local intent
@@ -249,19 +252,77 @@ predict_next_version() {
   esac
 }
 
-# Best-effort editor: prefer $EDITOR; fall back to vi/nano; else commit with no edit.
-open_editor_for_commit() {
-  local msg="$1"
-  if [[ -n "${EDITOR:-}" ]] && command -v "${EDITOR%% *}" >/dev/null 2>&1; then
-    git -C "$REPO_ROOT" commit -e -m "$msg"
-  elif command -v vi >/dev/null 2>&1; then
-    EDITOR=vi git -C "$REPO_ROOT" commit -e -m "$msg"
-  elif command -v nano >/dev/null 2>&1; then
-    EDITOR=nano git -C "$REPO_ROOT" commit -e -m "$msg"
-  else
-    warn "No \$EDITOR/vi/nano found — committing with default message, no edit opportunity."
-    git -C "$REPO_ROOT" commit -m "$msg"
+# The editor the caller named for this run, in git's own order of
+# precedence: GIT_EDITOR, then EDITOR, then VISUAL. A multi-word value
+# ("code -w") is fine — only its first word is checked for existence.
+explicit_editor() {
+  local name candidate first
+  for name in GIT_EDITOR EDITOR VISUAL; do
+    candidate="${!name:-}"
+    [[ -n "$candidate" ]] || continue
+    first="${candidate%% *}"
+    if command -v "$first" >/dev/null 2>&1; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+    warn "\$$name is set to '$candidate', but '$first' is not on PATH — ignoring it."
+  done
+  return 1
+}
+
+# A machine-wide default, used only when the caller named no editor:
+# the repo's own core.editor (a global "core.editor = vim", say), then
+# vi, then nano.
+fallback_editor() {
+  local candidate first
+  candidate=$(git -C "$REPO_ROOT" config --get core.editor 2>/dev/null) || candidate=""
+  if [[ -n "$candidate" ]]; then
+    first="${candidate%% *}"
+    if command -v "$first" >/dev/null 2>&1; then
+      printf '%s' "$candidate"
+      return 0
+    fi
   fi
+  for candidate in vi nano; do
+    if command -v "$candidate" >/dev/null 2>&1; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Commit with an editable message, in the editor the caller picked.
+#
+# The resolved editor is handed to git as GIT_EDITOR: git reads GIT_EDITOR
+# before core.editor, so an ambient "core.editor = vim" in the global
+# gitconfig can never outrank what the caller asked for. (Passing EDITOR
+# alone is not enough — core.editor wins over it, which is how an
+# unattended run ends up sitting in vim forever.)
+#
+# With no editor named and no terminal to type into, the commit is made
+# with the default message instead of opening an editor nobody can reach.
+open_editor_for_commit() {
+  local msg="$1" editor=""
+  if editor=$(explicit_editor); then
+    :
+  elif [[ -t 0 ]]; then
+    editor=$(fallback_editor) || editor=""
+  else
+    warn "No \$GIT_EDITOR/\$EDITOR/\$VISUAL set and stdin is not a terminal — committing with the default message, no edit opportunity."
+    warn "Set GIT_EDITOR (e.g. GIT_EDITOR=true) to run unattended."
+    git -C "$REPO_ROOT" commit -m "$msg"
+    return
+  fi
+
+  if [[ -z "$editor" ]]; then
+    warn "No editor found (\$GIT_EDITOR/\$EDITOR/\$VISUAL/core.editor/vi/nano) — committing with default message, no edit opportunity."
+    git -C "$REPO_ROOT" commit -m "$msg"
+    return
+  fi
+
+  log "  editor: $editor"
+  GIT_EDITOR="$editor" git -C "$REPO_ROOT" commit -e -m "$msg"
 }
 
 # ---------------------------------------------------------------------------
@@ -361,7 +422,8 @@ cmd_ship() {
   # ── Step 2: squash all unpushed commits + any staged changes into ONE ──
   # We soft-reset to origin/main so the entire delta (unpushed commits +
   # just-staged dirty changes) is staged as one big change. We then commit
-  # once with a default message that opens in $EDITOR for review/editing.
+  # once with a default message that opens in $GIT_EDITOR / $EDITOR for
+  # review/editing.
   if $is_dirty; then
     log "Collapsing $((ahead + 1)) commit(s) (N unpushed + dirty changes) into one clean commit"
   else
@@ -377,12 +439,12 @@ cmd_ship() {
   local default_msg
   default_msg=$(build_default_commit_msg "$branch")
 
-  log "Default commit message (opens in \$EDITOR for review):"
+  log "Default commit message (opens in \$GIT_EDITOR / \$EDITOR for review):"
   log "────────────────────────────────────────────────────────"
   printf '%s\n' "$default_msg"
   log "────────────────────────────────────────────────────────"
 
-  if ! confirm "Commit with this message (edit in \$EDITOR if you want)?"; then
+  if ! confirm "Commit with this message (edit in \$GIT_EDITOR / \$EDITOR if you want)?"; then
     log "Aborted. No commit was made. Nothing pushed."
     exit 0
   fi
@@ -390,7 +452,7 @@ cmd_ship() {
   if ! $DRY_RUN; then
     open_editor_for_commit "$default_msg"
   else
-    log "  [dry-run] \$EDITOR $default_msg + git commit"
+    log "  [dry-run] \$GIT_EDITOR/\$EDITOR $default_msg + git commit"
   fi
 
   # Sanity check: confirm we now have exactly 1 unpushed commit (skipped in dry-run)
