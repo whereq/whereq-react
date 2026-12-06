@@ -35,7 +35,9 @@ CI does the publishing. It publishes through npm trusted publishing (OIDC) - the
    pnpm changeset      # pick patch / minor / major, write a summary
    ```
    Commit the generated `.changeset/*.md` file with your PR. Docs-only or
-   internal changes that shouldn't publish need no changeset.
+   internal changes that shouldn't publish need no changeset — ship those
+   with `bin/release.sh ship --no-changeset`, and the merge opens no
+   version PR and publishes nothing.
 3. Open a PR into `main`. CI runs `typecheck · lint · test · build`.
 4. Merge after green + review.
 
