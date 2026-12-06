@@ -17,7 +17,7 @@ pnpm changeset              # records the change for the CHANGELOG
 git add . && git commit -m "feat(thing): …"
 
 # the one command that does it all
-bin/release.sh prepare      # squash + rebase + green-bar + push + open PR
+bin/release.sh ship        # squash + green-bar + push (you open the PR)
 
 # … review the PR on GitHub, merge it …
 # … the bot opens "release: version packages", you merge that too …
@@ -32,41 +32,47 @@ That's the whole flow. Two PRs to merge, no `npm publish` on your machine.
 
 ---
 
-## `prepare` — run on a feature branch
+## `ship` — run on a feature branch
 
 ```bash
-bin/release.sh prepare [--dry-run] [--yes] [--no-squash] [--no-push] [--no-pr]
+bin/release.sh ship [--dry-run] [--yes] [--no-changeset]
 ```
+
+`ship` is the default: bare `bin/release.sh` does the same thing.
 
 What it does, in order:
 
 | Step | What it asks you | What it actually does |
 |---|---|---|
-| Pre-flight | — | Refuses if you're on `main` or have a dirty tree |
-| Fetch | — | `git fetch --prune --tags origin main <branch>` |
-| Show commit count | — | `"feat/thing is 3 commit(s) ahead of origin/main"` |
-| Squash | `Squash via interactive rebase? [y/N]` | Opens your `$EDITOR` with `git rebase -i origin/main` |
-| Rebase | `Rebase onto origin/main? [y/N]` | `git rebase origin/main` |
-| Changeset | `Run 'pnpm changeset' to record what changed? [y/N]` | Runs `pnpm changeset` interactively |
-| Predict version | — | Parses changesets → `→ Next release will be: v0.5.0` |
-| Green bar | — | `pnpm typecheck && pnpm lint && pnpm test` |
-| Push | `Push feat/thing to origin? [y/N]` | `git push -u origin feat/thing` (or `--force-with-lease` if exists) |
-| Create PR | `Create PR now? [y/N]` | `gh pr create --base main --head feat/thing --fill` |
+| Pre-flight | — | Refuses if you're on `main`, if `origin` isn't configured, or if there's nothing to ship |
+| Fetch | — | `git fetch --prune --tags origin main` |
+| Squash | `Commit with this message? [y/N]` | Soft-resets onto `origin/main` and collapses every unpushed commit — and any staged change — into **one** commit; the message opens in your editor |
+| Changeset | `Internal-only change?` / `Run 'pnpm changeset' now?` | Checks for a `.changeset/*.md`, or that this is an internal-only change (see below) |
+| Predict version | — | Parses changesets → `→ Next release: v0.12.0` |
+| Green bar | — | `pnpm verify` — typecheck · lint · test · build, exactly what CI runs |
+| Push | `Push <branch> to origin? [y/N]` | `git push --force-with-lease origin <branch>` (history was rewritten) |
+| Print the PR URL | — | You open the PR yourself on GitHub |
 
 End output:
 
 ```
-✓ feat/thing is ready.
+✓ Pushed 1 clean commit to origin/feat/thing.
 
-Next on GitHub:
-  1. Reviewers approve the PR; merge it.
-  2. The changesets bot opens "release: version packages" (bumps to v0.5.0).
-  3. You review the CHANGELOG diff and merge that PR.
-  4. release.yml runs → publishes @whereq/react@0.5.0 to npm.
+On GitHub, open the PR yourself at:
 
-Then, on main:
-  bin/release.sh tag            # annotated tag + push
-  bin/release.sh tag --release  # + GitHub Release page
+  https://github.com/whereq/whereq-react/compare/main...feat/thing
+
+  Title suggestion:
+    feat(thing): …
+
+Then on GitHub (after you create + merge the PR):
+  1. The changesets bot opens "release: version packages" (bumps to v0.12.0)
+  2. You review the CHANGELOG diff and merge that PR
+  3. release.yml runs → publishes @whereq/react@0.12.0 to npm (creates a
+     lightweight v0.12.0 tag automatically via changesets publish)
+
+If you later want an annotated tag + GitHub Release page:
+  bin/release.sh tag --release    # run on main, AFTER the version PR is merged
 ```
 
 ### Flags
@@ -74,23 +80,63 @@ Then, on main:
 | Flag | Effect |
 |---|---|
 | `--dry-run` | Print every step, change nothing. Run this first to see what'll happen. |
-| `--yes` | Skip all interactive confirms. Useful for automation. |
-| `--no-squash` | Skip the interactive rebase (keep multiple commits on the branch). |
-| `--no-push` | Don't push; you'll do it yourself. |
-| `--no-pr` | Don't open the PR; you'll do it yourself. |
+| `--yes` / `-y` | Skip all interactive confirms. |
+| `--no-changeset` / `--internal` | This change is internal-only (tooling, CI, docs): no version bump, nothing published to npm. |
+
+### The changeset — when you need one, when you don't
+
+A changeset drives the version bump + CHANGELOG, so a **user-facing** change
+needs one:
+
+```bash
+pnpm changeset      # pick patch / minor / major, write a one-line summary
+git add .changeset/*.md && git commit -m "chore: add changeset"
+```
+
+An **internal-only** change — the release helper, CI, docs, a comment — needs
+none. Merging it opens no version PR and publishes nothing to npm:
+
+```bash
+bin/release.sh ship --no-changeset
+```
+
+or answer `y` when the script asks *"Internal-only change (no version bump,
+nothing published to npm)?"*.
+
+The script never guesses:
+
+- with `--yes` and no changeset it **stops** and tells you to add one or to
+  re-run with `--no-changeset` — a user-facing change can't slip through
+  unreleased;
+- with `--no-changeset` but a changeset still on the branch it **warns** that
+  the changeset will still bump the version and publish after the merge.
+
+### The editor
+
+The commit message opens in `$GIT_EDITOR`, then `$EDITOR`, then `$VISUAL`.
+Only if you name none of those does the script fall back to `core.editor` and
+then `vi`/`nano`. The editor is handed to git as `GIT_EDITOR`, so a global
+`core.editor = vim` can never outrank the one you picked.
+
+For an unattended run, `GIT_EDITOR=true` keeps the script's default message:
+
+```bash
+GIT_EDITOR=true bin/release.sh ship --yes
+```
 
 ### Refuses to run when
 
 - You're on `main` (it'll tell you to switch to a feature branch)
-- Working tree is dirty (commit/stash/discard first)
-- `origin` remote isn't configured
+- There's nothing to ship — clean tree and no unpushed commits
+- `origin` isn't configured
+- `--yes` was passed with no changeset and no `--no-changeset` (it'll tell you which to pick)
 
 ---
 
 ## `tag` — run on `main`
 
 ```bash
-bin/release.sh tag [--dry-run] [--yes] [--no-push] [--release]
+bin/release.sh tag [--dry-run] [--yes] [--release]
 ```
 
 Run this **after** the bot's "release: version packages" PR is merged. It creates
@@ -98,26 +144,26 @@ an annotated `vX.Y.Z` tag (matching `package.json`) and pushes it.
 
 | Step | What it does |
 |---|---|
-| Pre-flight | Refuses if you're not on `main`, or if local main ≠ origin/main |
+| Pre-flight | Refuses if you're not on `main`, the tree isn't clean, or local main ≠ origin/main |
 | Fetch | `git fetch --prune --tags origin main` |
-| Derive version | Reads `package.json#version` → `v0.5.0` (single source of truth) |
-| Validate | Refuses if tag already exists locally **or** on `origin` |
-| Create | `git tag -a v0.5.0 -m "Release v0.5.0 …"` (annotated) |
-| Push | `git push origin refs/tags/v0.5.0` (NOT main) |
-| `--release` | Also runs `gh release create v0.5.0 --generate-notes` for the GitHub Release page |
+| Derive version | Reads `package.json#version` → `v0.12.0` (single source of truth) |
+| Validate | Refuses if the tag already exists locally **or** on `origin` |
+| Create | `git tag -a v0.12.0 -m "Release v0.12.0 …"` (annotated) |
+| Push | `git push origin refs/tags/v0.12.0` (NOT main) |
+| `--release` | Also runs `gh release create v0.12.0 --generate-notes` for the GitHub Release page |
 
 End output:
 
 ```
-✓ Tagged v0.5.0 (0.5.0)
-  - tag:    https://github.com/whereq/whereq-react/releases/tag/v0.5.0
+✓ Tagged v0.12.0 (0.12.0)
+  - tag:    https://github.com/whereq/whereq-react/releases/tag/v0.12.0
   - commit: abc1234
 ```
 
 ### Why the script's tag is "optional"
 
 `release.yml`'s `pnpm run release` → `changeset publish` already creates and
-pushes a **lightweight** `v0.5.0` tag during npm publishing. So `bin/release.sh
+pushes a **lightweight** `v0.12.0` tag during npm publishing. So `bin/release.sh
 tag` is purely for the human-readable git history + GitHub Release page. Skipping
 it doesn't affect npm at all.
 
@@ -132,7 +178,7 @@ git checkout -b feat/cool-thing
 # … develop …
 pnpm changeset              # ← pick "minor", write a one-line user-facing summary
 git add . && git commit -m "feat(cool): …"
-bin/release.sh prepare
+bin/release.sh ship
 ```
 
 → merges to `0.4.0 → 0.5.0` → npm publish by CI.
@@ -163,7 +209,7 @@ BREAKING: rename `thumbColor` to `thumbFg`. Update via sed or codemod.
 git checkout -b docs/fix-typo
 # edit docs/ or README.md
 git add . && git commit -m "docs: …"
-bin/release.sh prepare      # when prompted for changeset, answer n
+bin/release.sh ship --no-changeset
 ```
 
 → merges to `main` → **no version PR**, **no npm publish**. docs.yml rebuilds the
@@ -172,7 +218,13 @@ site; that's it.
 ### Flow E — internal tooling change (no npm bump)
 
 Same as D — change `bin/`, `scripts/`, `tsup.config.ts`, `eslint.config.js`,
-`.github/workflows/*`, etc. No changeset, no npm bump.
+`.github/workflows/*`, etc.
+
+```bash
+bin/release.sh ship --no-changeset
+```
+
+→ merges to `main` → **no version PR**, **no npm publish**.
 
 ---
 
@@ -184,7 +236,7 @@ The most common 6 commands you'll type:
 git checkout -b feat/x                # branch
 pnpm changeset                        # record change
 git add . && git commit -m "..."      # commit
-bin/release.sh prepare                # the whole rest: cleanup + push + PR
+bin/release.sh ship                   # squash + green-bar + push
 
 # wait for CI green + review on GitHub
 
@@ -198,26 +250,33 @@ npm view @whereq/react dist-tags      # confirm: { latest: '0.X.Y' }
 
 ## FAQ
 
-**Q: I got `Working tree is dirty. Commit / stash / discard first.`**
-A: You have uncommitted or untracked changes. Either `git add && git commit` them or `git stash` them.
-
-**Q: `prepare` refuses to run because I'm on `main`.**
+**Q: `ship` refuses to run because I'm on `main`.**
 A: That's by design. Switch to your feature branch: `git checkout feat/<name>`.
 
-**Q: `prepare` says "No .changeset/*.md found" and asks me to run `pnpm changeset`.**
-A: For pure docs/tooling changes, decline (`n`). For anything user-facing, accept (`y`) and pick the bump type.
+**Q: `ship` says "Nothing to ship".**
+A: Clean tree and no unpushed commits — there's nothing for it to push. Make a
+change or commit one first.
 
-**Q: `tag` says "Tag v0.5.0 already exists locally/on origin".**
-A: Either you double-ran, or `package.json` says the same version as a previous release. Bump the version first (via `pnpm changeset version` locally + commit, then let CI push) and re-run.
+**Q: `ship` says "No .changeset/*.md found on this branch".**
+A: Either it's a user-facing change → run `pnpm changeset` — or it's internal-only
+(tooling, CI, docs) → answer `y` to the internal-only prompt, or re-run with
+`--no-changeset`.
 
-**Q: I want to skip the squash step but I have multiple commits.**
-A: Pass `--no-squash`. The script will keep all commits as-is and just push.
+**Q: `ship` says "No .changeset/*.md found and --yes was passed".**
+A: It won't guess whether your change is user-facing. Add a changeset, or re-run
+with `--no-changeset` if it's internal-only.
+
+**Q: `tag` says "Tag v0.12.0 already exists locally/on origin".**
+A: The publish already tagged it (`changeset publish` creates a lightweight tag)
+— or you're double-running. Either way the npm release is done; skip the tag.
 
 **Q: Can I push without opening a PR?**
-A: Pass `--no-pr`. The script will push and stop.
+A: `ship` always pushes the branch; opening the PR is yours — the script prints
+the compare URL.
 
-**Q: Can `prepare` open a draft PR?**
-A: Not directly. Pass `--no-pr` and run `gh pr create --draft --fill` yourself.
+**Q: Can `ship` open a draft PR?**
+A: No — it never touches GitHub's API. Use `gh pr create --draft --fill`
+yourself.
 
 **Q: The bot opened a "release: version packages" PR — what do I do?**
 A: Just review the CHANGELOG diff (it's the only meaningful change) and merge. CI publishes immediately.

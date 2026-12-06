@@ -18,9 +18,10 @@
 #          - clean + N unpushed                 → squash N to 1 + push
 #          - dirty + N unpushed                 → stage + squash to 1 + push
 #          - clean + 1 unpushed                 → push the existing commit
-#     4. Verify a .changeset/*.md exists (else refuse, instructing the user
-#        to run 'pnpm changeset' first) — without a changeset the bot's
-#        version PR won't open after merge.
+#     4. A changeset drives the version bump + CHANGELOG, so a user-facing
+#        change needs one. An internal-only change (tooling, CI, docs)
+#        needs none: pass --no-changeset (or answer "y" to the prompt)
+#        and the merge opens no version PR and publishes nothing to npm.
 #     5. Run the FULL local green bar via 'pnpm verify' — typecheck, lint,
 #        test, build (the same 4 checks CI runs on every PR). Dies loudly
 #        on any failure. Never bypassed.
@@ -59,7 +60,7 @@
 # ============================================================================
 # Usage
 #   bin/release.sh                          # ship: stage + squash + verify + push
-#   bin/release.sh ship [--dry-run] [--yes]
+#   bin/release.sh ship [--dry-run] [--yes] [--no-changeset]
 #   bin/release.sh tag   [--dry-run] [--yes] [--release]
 #   bin/release.sh --help
 #
@@ -83,6 +84,7 @@ DRY_RUN=false
 ASSUME_YES=false
 SUBCOMMAND=""
 TAG_RELEASE=false
+NO_CHANGESET=false
 
 # ---------------------------------------------------------------------------
 # helpers
@@ -339,6 +341,10 @@ while [[ $# -gt 0 ]]; do
     --help|-h) usage ;;
     --dry-run) DRY_RUN=true; shift ;;
     --yes|-y)  ASSUME_YES=true; shift ;;
+    --no-changeset|--internal)
+      # This change is internal-only: no version bump, nothing published
+      # to npm. See the changeset step in cmd_ship.
+      NO_CHANGESET=true; shift ;;
     ship)
       if [[ -n "$SUBCOMMAND" ]]; then die "Specify only one subcommand."; fi
       SUBCOMMAND="ship"; shift ;;
@@ -466,18 +472,20 @@ cmd_ship() {
   log "  ✓ one clean commit on $branch:"
   log "      $(git log -1 --pretty='%h  %s')"
 
-  # ── Step 3: ensure a changeset exists ──────────────────────────────
-  if ! changeset_exists; then
-    warn "No .changeset/*.md found on this branch."
-    if confirm "Run 'pnpm changeset' now? (you'll pick patch/minor/major and write a summary)"; then
-      run pnpm changeset
-      if ! changeset_exists; then
-        die "Still no .changeset/*.md. The bot's version PR won't open after merge. Add one with 'pnpm changeset' before pushing."
-      fi
-    else
-      die "Aborting. Without a changeset, the bot won't open a version PR. Run 'pnpm changeset' first, then re-run this script."
+  # ── Step 3: a changeset — unless this is an internal-only change ──
+  # A changeset drives the version bump + CHANGELOG, so a user-facing change
+  # needs one. An internal-only change (tooling, CI, docs) needs none: the
+  # merge then opens no version PR and nothing is published to npm. Say so
+  # with --no-changeset, or answer "y" to the prompt below.
+  if $NO_CHANGESET; then
+    if changeset_exists; then
+      warn "--no-changeset was passed, but this branch still carries a changeset — it will still bump the version and publish after the merge."
+      warn "Delete it (.changeset/*.md) if this change must not publish."
     fi
-  else
+    log "Shipping without a changeset (internal-only change):"
+    log "  · no version PR will open after the merge"
+    log "  · nothing will be published to npm"
+  elif changeset_exists; then
     log "Changesets on this branch:"
     while IFS= read -r cs; do
       [[ -z "$cs" ]] && continue
@@ -486,12 +494,33 @@ cmd_ship() {
       log "  - $(basename "$cs"): $cbump"
     done < <(find "$REPO_ROOT/.changeset" -maxdepth 1 -type f -name '*.md' \
               ! -name 'README.md' ! -name 'config.json' 2>/dev/null | sort)
+  else
+    warn "No .changeset/*.md found on this branch."
+    if $ASSUME_YES; then
+      die "No .changeset/*.md found and --yes was passed. Add a changeset (pnpm changeset) for a user-facing change, or re-run with --no-changeset for an internal-only change."
+    elif confirm "Internal-only change (no version bump, nothing published to npm)?"; then
+      NO_CHANGESET=true
+      log "Shipping without a changeset (internal-only change):"
+      log "  · no version PR will open after the merge"
+      log "  · nothing will be published to npm"
+    elif confirm "Run 'pnpm changeset' now? (you'll pick patch/minor/major and write a summary)"; then
+      run pnpm changeset
+      if ! changeset_exists; then
+        die "Still no .changeset/*.md. The bot's version PR won't open after merge. Add one with 'pnpm changeset' before pushing."
+      fi
+    else
+      die "Aborting. For a user-facing change add a changeset (pnpm changeset); for an internal-only change re-run with --no-changeset."
+    fi
   fi
 
   # ── Step 4: predict next version (informational) ───────────────────
-  local next_version
-  next_version=$(predict_next_version)
-  log "→ Next release: v$next_version  (derived from package.json + changesets)"
+  local next_version=""
+  if $NO_CHANGESET; then
+    log "→ No release from this change (internal-only) — npm stays on the current version."
+  else
+    next_version=$(predict_next_version)
+    log "→ Next release: v$next_version  (derived from package.json + changesets)"
+  fi
 
   # ── Step 5: green bar — exactly matches CI's 4 checks ───────────────
   # `pnpm verify` runs the same 4 checks CI runs on every PR:
@@ -524,7 +553,26 @@ cmd_ship() {
   path=$(repo_path)
   url="https://github.com/${path}/compare/${MAIN_BRANCH}...${branch}"
 
-  cat <<EOF
+  if $NO_CHANGESET; then
+    cat <<EOF
+
+✓ Pushed 1 clean commit to origin/$branch.
+
+On GitHub, open the PR yourself at:
+
+  ${url}
+
+  Title suggestion:
+    $(git log -1 --pretty='%s')
+
+Then on GitHub (after you create + merge the PR):
+  1. No version PR opens — this change is internal-only.
+  2. Nothing is published to npm.
+  3. docs.yml still redeploys the docs site.
+
+EOF
+  else
+    cat <<EOF
 
 ✓ Pushed 1 clean commit to origin/$branch.
 
@@ -549,6 +597,7 @@ If you later want an annotated tag + GitHub Release page:
   bin/release.sh tag --release    # run on main, AFTER the version PR is merged
 
 EOF
+  fi
 }
 
 # ===========================================================================
