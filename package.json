@@ -1,7 +1,7 @@
 {
   "name": "@whereq/react",
   "version": "0.10.1",
-  "description": "WhereQ's open-source React component library. Lightweight, accessible, themeable UI primitives — a thin Scrollbar, an Avatar, a CountryFlag, a Tag, a Toast stack and a generic SearchBox.",
+  "description": "WhereQ's open-source React component library. Lightweight, accessible, themeable UI primitives — a thin Scrollbar, an Avatar, a CountryFlag, a Tag, a Toast stack, a generic SearchBox and a CopyField.",
   "keywords": [
     "react",
     "component",
@@ -13,6 +13,8 @@
     "search-box",
     "combobox",
     "autocomplete",
+    "copy-to-clipboard",
+    "clipboard",
     "typescript",
     "whereq"
   ],

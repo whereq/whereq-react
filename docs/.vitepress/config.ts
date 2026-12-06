@@ -34,6 +34,7 @@ export default defineConfig({
           { text: 'CountryFlag', link: '/components/country-flag' },
           { text: 'Tag', link: '/components/tag' },
           { text: 'Toast', link: '/components/toast' },
+          { text: 'CopyField', link: '/components/copy-field' },
         ],
       },
       {

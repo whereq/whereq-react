@@ -3,7 +3,7 @@
 # @whereq/react
 
 **WhereQ's open-source React component library.**
-Lightweight, accessible, themeable UI primitives — a thin **Scrollbar**, a generic **Avatar**, an inline-SVG **CountryFlag**, a multi-variant **Tag**, and a portal-style **Toast**.
+Lightweight, accessible, themeable UI primitives — a thin **Scrollbar**, a generic **Avatar**, an inline-SVG **CountryFlag**, a multi-variant **Tag**, a portal-style **Toast**, a generic **SearchBox** and a **CopyField**.
 
 [![npm version](https://img.shields.io/npm/v/@whereq/react.svg)](https://www.npmjs.com/package/@whereq/react)
 [![npm downloads](https://img.shields.io/npm/dm/@whereq/react.svg)](https://www.npmjs.com/package/@whereq/react)
@@ -29,6 +29,7 @@ keyboard, touch, and accessibility all keep working, with zero runtime scroll ma
 - ♿ **Accessible & native** — real scrollbars, real keyboard & screen-reader behaviour.
 - 🧩 **SSR-safe & RSC-ready** — ships a `"use client"` boundary; styles inject before paint.
 - 🔔 **Toasts included** — built-in ToastProvider + imperative `toast.error("…")` API with 4 variants and 6 positions.
+- 📋 **Copy fields included** — `<CopyField>` shows an address, a key or an install command with a copy button.
 - 🔠 **First-class TypeScript** — full types, ESM + CJS.
 
 ## Install
@@ -167,6 +168,25 @@ The base stylesheet is injected at the **front** of `<head>`, so an app's own
 stylesheet wins against a rule of the same specificity: a consumer can change
 any part of the box from plain CSS.
 
+### `<CopyField>` — a value with a copy button
+
+An address, a key, an install command: the field shows the value (or a shorter
+`displayValue`) and the button copies the full `value`. The label sits in a cell
+before the value (`labelPlacement="inline"`) or above the field (`"stacked"`). A
+long value is cut with an ellipsis by default — never a horizontal scrollbar —
+and still copies in full; the button turns into a check mark and a live region
+announces the copy.
+
+```tsx
+import { CopyField } from '@whereq/react'
+
+;<CopyField label="Contract" value={address} displayValue="0x1EC…94CAb" />
+;<CopyField label="Install" labelPlacement="stacked" value="pnpm add @whereq/react" />
+```
+
+Themed through `--wq-copy-*` custom properties (`theme` prop or CSS). See
+[docs/components/copy-field.md](./docs/components/copy-field.md).
+
 ## API
 
 ### `<Scrollbar>` props
@@ -238,6 +258,33 @@ Extends `React.HTMLAttributes<HTMLDivElement>` (minus `children`, `onChange`,
 | `onBlur`           | `FocusEventHandler<HTMLInputElement>`                   | —                  | Fired when the input loses focus.                               |
 | `inputRef`          | `Ref<HTMLInputElement>`                                | —                  | Ref to the input element.                                      |
 
+### `<CopyField>` props
+
+Extends `React.HTMLAttributes<HTMLDivElement>` (minus `onCopy`, `onChange` and
+`children`, which the component owns). Full table in the
+[CopyField docs](https://whereq.github.io/whereq-react/components/copy-field).
+
+| Prop             | Type                               | Default               | Description                                             |
+| ---------------- | ---------------------------------- | --------------------- | ------------------------------------------------------- |
+| `value`          | `string`                           | —                     | What is copied, and shown unless `displayValue` is set. |
+| `displayValue`   | `ReactNode`                        | —                     | What the field shows instead of `value`.                |
+| `label`          | `ReactNode`                        | —                     | A label for the value.                                  |
+| `labelPlacement` | `'inline' \| 'stacked'`            | `'inline'`            | A cell before the value, or above the field.            |
+| `overflow`       | `'truncate' \| 'wrap' \| 'scroll'` | `'truncate'`          | What a value too long for the field does.               |
+| `monospace`      | `boolean`                          | `true`                | Render the value in a monospace font.                   |
+| `editable`       | `boolean`                          | `false`               | Render an `<input>`; pair with `onValueChange`.         |
+| `onValueChange`  | `(value: string) => void`          | —                     | Called when an editable field changes.                  |
+| `placeholder`    | `string`                           | —                     | Shown when the value is empty.                          |
+| `disabled`       | `boolean`                          | `false`               | Disable the button (and the input).                     |
+| `copyLabel`      | `string`                           | `'Copy to clipboard'` | Accessible name and tooltip of the button.              |
+| `copiedLabel`    | `string`                           | `'Copied'`            | The same, once copied.                                  |
+| `copiedDuration` | `number`                           | `1500`                | How long the copied state lasts, in ms.                 |
+| `onCopy`         | `(value: string) => void`          | —                     | After a successful copy.                                |
+| `onCopyError`    | `(error: unknown) => void`         | —                     | When the copy is refused.                               |
+| `theme`          | `CopyFieldTheme`                   | —                     | Colour + shape tokens (see [Theming](#theming)).        |
+| `fieldClassName` | `string`                           | —                     | Class on the bordered field.                            |
+| `inputRef`       | `Ref<HTMLInputElement>`            | —                     | Ref to the editable input.                              |
+
 ### Exports
 
 - `Scrollbar`, `GlobalScrollbar`
@@ -253,7 +300,9 @@ Extends `React.HTMLAttributes<HTMLDivElement>` (minus `children`, `onChange`,
 - `toast` (imperative handle), `ToastProvider`, `ToastViewport`, `useToast` / `useToastContext`
 - `SearchBox` — props: `value`, `onChange`, `suggestions`, `onSelect`, `onSubmit`, `loading`, `loadingText`, `placeholder`, `label`, `submitLabel`, `clearLabel`, `disabled`, `clearable`, `showSubmit`, `submitBehavior`, `onHighlightChange`, `theme`, `inputId`, `inputClassName`, `listClassName`, `inputRef`
 - `ensureSearchBoxStyles()`, `searchBoxCss`, `toCssVars(theme)`, `DEFAULT_SEARCH_THEME`, `SEARCH_BOX_CLASS` and the `SEARCH_*_CLASS` constants
-- Types: `ScrollbarProps`, `ScrollbarAxis`, `ScrollbarTheme`, `ScrollbarColors`, `ScrollbarStyleOptions`, `FirefoxScrollbarWidth`, `GlobalScrollbarOptions`, `AvatarProps`, `AvatarGroupProps`, `AvatarShape`, `AvatarStatus`, `CountryFlagProps`, `CountryFlagShape`, `CountryFlagFit`, `CountrySlug`, `TagProps`, `TagPropsDefault`, `TagVariant`, `TagSize`, `TagAs`, `ToastApi`, `ToastItem`, `ToastOptions`, `ToastPosition`, `ToastVariant`, `ToastViewportProps`, `ToastContextValue`, `SearchBoxProps`, `SearchBoxSuggestion`, `SearchBoxTheme`, `SearchBoxSubmitBehavior`
+- `CopyField` — props: `value`, `displayValue`, `label`, `labelPlacement` (inline/stacked), `overflow` (truncate/wrap/scroll), `monospace`, `editable`, `onValueChange`, `placeholder`, `disabled`, `copyLabel`, `copiedLabel`, `copiedDuration`, `onCopy`, `onCopyError`, `theme`, `fieldClassName`, `inputRef`
+- `copyText(text)`, `ensureCopyFieldStyles()`, `copyFieldCss`, `copyFieldCssVars(theme)`, `DEFAULT_COPY_THEME`, `COPY_FIELD_CLASS` and the `COPY_*_CLASS` constants
+- Types: `ScrollbarProps`, `ScrollbarAxis`, `ScrollbarTheme`, `ScrollbarColors`, `ScrollbarStyleOptions`, `FirefoxScrollbarWidth`, `GlobalScrollbarOptions`, `AvatarProps`, `AvatarGroupProps`, `AvatarShape`, `AvatarStatus`, `CountryFlagProps`, `CountryFlagShape`, `CountryFlagFit`, `CountrySlug`, `TagProps`, `TagPropsDefault`, `TagVariant`, `TagSize`, `TagAs`, `ToastApi`, `ToastItem`, `ToastOptions`, `ToastPosition`, `ToastVariant`, `ToastViewportProps`, `ToastContextValue`, `SearchBoxProps`, `SearchBoxSuggestion`, `SearchBoxTheme`, `SearchBoxSubmitBehavior`, `CopyFieldProps`, `CopyFieldTheme`, `CopyFieldLabelPlacement`, `CopyFieldOverflow`
 
 ## Theming
 
@@ -297,6 +346,25 @@ straight from CSS:
 .wq-search {
   --wq-search-field-bg: #0f172a;
   --wq-search-list-active-text: #38bdf8;
+}
+```
+
+`<CopyField>` is themed the same way — through the `--wq-copy-*` custom
+properties (`--wq-copy-bg`, `--wq-copy-border`, `--wq-copy-text`,
+`--wq-copy-placeholder`, `--wq-copy-label-text`, `--wq-copy-label-bg`,
+`--wq-copy-button-bg`, `--wq-copy-button-hover-bg`, `--wq-copy-button-text`,
+`--wq-copy-copied-bg`, `--wq-copy-copied-text`, `--wq-copy-radius`,
+`--wq-copy-font`, `--wq-copy-font-size`). Set them with the `theme` prop or
+straight from CSS:
+
+```tsx
+<CopyField value={key} theme={{ buttonBg: 'transparent', buttonText: '#f5a623' }} … />
+```
+
+```css
+.wq-copy {
+  --wq-copy-button-bg: transparent;
+  --wq-copy-button-text: #f5a623;
 }
 ```
 

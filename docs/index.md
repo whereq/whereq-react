@@ -4,7 +4,7 @@ layout: home
 hero:
   name: '@whereq/react'
   text: "WhereQ's React component library"
-  tagline: Lightweight, accessible, themeable UI primitives — Scrollbar, Avatar, CountryFlag, Tag, and Toast.
+  tagline: Lightweight, accessible, themeable UI primitives — Scrollbar, Avatar, CountryFlag, Tag, Toast, SearchBox and CopyField.
   actions:
     - theme: brand
       text: Get Started
