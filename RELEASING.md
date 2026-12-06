@@ -12,7 +12,7 @@ CI does the publishing. It publishes through npm trusted publishing (OIDC) - the
 >
 > 🚀 **Just want the cheat sheet?** See
 > [docs/release-helper.md](./docs/release-helper.md) — quick reference for
-> `bin/release.sh prepare` / `tag`.
+> `bin/release.sh ship` / `tag`.
 
 ## The flow at a glance
 
