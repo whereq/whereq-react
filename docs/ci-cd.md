@@ -85,11 +85,13 @@ Every release follows the same two-PR rhythm:
    - no changesets left
    - pnpm run release → build → changeset publish
    - uploads to npm with provenance (OIDC)
-   - publishes lightweight vX.Y.Z tag locally
+   - creates the annotated vX.Y.Z tag + the GitHub Release
                                                                        ✓ done
 ```
 
 You never `npm publish` from your machine. The publish runs in CI through npm trusted publishing (OIDC) — there is no npm token to keep.
+
+An **internal-only** change (tooling, CI, docs) has no changeset and so no second PR: step ① merges straight into `main`, the bot opens no version PR, and nothing is published to npm. `docs.yml` still rebuilds the site. Say so explicitly with `bin/release.sh ship --no-changeset`.
 
 ---
 
@@ -110,7 +112,7 @@ git checkout -b fix/scrollbar-autohide-flake
 # edit src/scrollbar/Scrollbar.tsx
 # add a regression test
 pnpm changeset            # pick "patch", write: "Fix autohide flake on Firefox"
-bin/release.sh prepare    # squash + rebase + green-bar + push + PR (all in one)
+bin/release.sh ship       # squash + green-bar + push (you open the PR)
 ```
 
 What hits npm: `0.4.1` once the bot's version PR merges. Patch bumps don't bump the minor, so consumers' `^0.4.0` ranges still resolve.
@@ -131,7 +133,7 @@ git checkout -b feat/modal-component
 # add docs/components/modal.md
 # export from src/index.ts
 pnpm changeset            # pick "minor", write: "Add Modal component"
-bin/release.sh prepare
+bin/release.sh ship
 ```
 
 What hits npm: `0.5.0`. Existing `^0.4.0` consumers do NOT auto-upgrade (the `^` lock excludes the minor), which is the intended safe-default behavior.
@@ -154,7 +156,7 @@ git checkout -b refactor/rename-thumbColor-to-thumbFg
 pnpm changeset            # pick "major", write:
                           #   "BREAKING: rename `thumbColor` to `thumbFg`.
                           #    Update consumers via codemod or `sed`."
-bin/release.sh prepare
+bin/release.sh ship
 ```
 
 What hits npm: `1.0.0`. Existing `^0.x` consumers do NOT auto-upgrade across the major.
@@ -175,12 +177,12 @@ no bump   (no changeset file at all)
 git checkout -b docs/fix-avatar-alt-text-example
 # edit docs/components/avatar.md (or README.md)
 git add . && git commit -m "docs(avatar): clarify alt-text example"
-bin/release.sh prepare    # the script will warn: no .changeset/*.md; just say "n" to the prompt
+bin/release.sh ship --no-changeset   # internal-only: no version bump, nothing published
 ```
 
 What hits npm: **nothing.** The bot doesn't open a version PR because there's no changeset. Merging your docs PR into `main` is the entire flow — `docs.yml` rebuilds the site, `release.yml` runs but finds no changesets and exits without publishing. The package's `0.4.0` version stays put.
 
-> **Tip:** the `bin/release.sh prepare` script will warn you about the missing changeset and offer to run `pnpm changeset`. Decline (answer `n`) for pure docs changes.
+> **Tip:** `bin/release.sh ship --no-changeset` declares "this change is internal-only" up front, so the script skips the changeset gate and tells you that no version PR will open. Without the flag it asks: *"Internal-only change (no version bump, nothing published to npm)?"* — answer `y` for docs-only work.
 
 ---
 
@@ -195,8 +197,8 @@ no bump   (no changeset file; never visible to consumers)
 ```bash
 git checkout -b build/release-helper
 # edit bin/release.sh, scripts/, .github/workflows/*
-git add . && git commit -m "build(release): add prepare/tag subcommands"
-bin/release.sh prepare    # decline the changeset prompt
+git add . && git commit -m "build(release): add ship/tag subcommands"
+bin/release.sh ship --no-changeset   # internal-only: no version bump, nothing published
 ```
 
 Same as 4.4 — no version PR, no npm publish. CI still runs `ci.yml` (green-bar) and `docs.yml` (rebuild site if anything in `docs/` changed), but `release.yml` finds no changesets and exits cleanly.
@@ -217,7 +219,7 @@ The flow is identical to 4.1, but the urgency is higher:
 git checkout -b hotfix/scrollbar-crashes-on-null-children
 # minimal patch + regression test
 pnpm changeset            # "patch", write the user-facing impact clearly
-bin/release.sh prepare --yes     # skip interactive confirms if you're racing
+bin/release.sh ship --yes        # skip interactive confirms if you're racing
 ```
 
 Then in the PR description:
@@ -246,7 +248,7 @@ This project doesn't pre-release by default, but the flow works the same:
 ```bash
 pnpm changeset pre enter rc      # sets the next bump to pre-release mode
 pnpm changeset                   # write the changeset as usual
-bin/release.sh prepare
+bin/release.sh ship
 # … merge PRs normally …
 # After the bot's version PR merges, release.yml runs `changeset publish`
 # with --tag=rc, putting 0.5.0-rc.1 on the `rc` npm dist-tag
@@ -272,42 +274,61 @@ A single bash script with two subcommands. Lives at `bin/release.sh`; documented
 inline via `bin/release.sh --help`. **Never merges into main, never touches npm** —
 those are CI's jobs.
 
-### 5.1 `bin/release.sh prepare` — run on a feature branch
+### 5.1 `bin/release.sh ship` — run on a feature branch
+
+`ship` is the default subcommand: bare `bin/release.sh` does the same thing.
 
 ```bash
-$ bin/release.sh prepare
-→ release.sh: prepare
-→   branch: feat/cool-thing (clean)
+$ bin/release.sh ship
+→ release.sh: ship  (this is the developer-side prep; the PR is opened manually on GitHub)
+→   branch: feat/cool-thing
 → Fetching origin + tags
-→ feat/cool-thing is 3 commit(s) ahead of origin/main
-→   [y] squash via interactive rebase?
-→   [y] rebase onto origin/main?
-✓ Changesets on this branch:
-    - cool-thing.md: minor
-→ Next release will be: v0.5.0
-→ Local green bar: typecheck ✓ lint ✓ test ✓
-→   [y] push to origin (--force-with-lease if already pushed)?
-→   [y] open PR with `gh pr create --fill`?
+→   unpushed commits on feat/cool-thing: 2
+→   working tree:               dirty
+→ Staging all uncommitted changes
+→ Collapsing 3 commit(s) (N unpushed + dirty changes) into one clean commit
+→ Default commit message (opens in $GIT_EDITOR / $EDITOR for review):
+→ ────────────────────────────────────────────────────────
+→ feat(cool-thing): add the thing
+→ ────────────────────────────────────────────────────────
+→   ✓ one clean commit on feat/cool-thing:
+→       bd23764  feat(cool-thing): add the thing
+→ Changesets on this branch:
+→   - cool-thing.md: minor
+→ → Next release: v0.5.0  (derived from package.json + changesets)
+→ Local green bar (matches CI exactly: typecheck · lint · test · build)
+→   typecheck ✓  lint ✓  test ✓  build ✓
+→ Pushing feat/cool-thing (--force-with-lease because we rewrote history)
 
-✓ feat/cool-thing is ready.
+✓ Pushed 1 clean commit to origin/feat/cool-thing.
+
+On GitHub, open the PR yourself at:
+
+  https://github.com/whereq/whereq-react/compare/main...feat/cool-thing
 ```
 
 What it covers end-to-end:
 
 | Step | What it does | Skippable with |
 |---|---|---|
-| Pre-flight | clean tree, on a feature branch, origin reachable | (refuses if violated) |
-| Fetch | `git fetch --prune --tags origin main <branch>` | — |
-| Local commit count | reports `X commit(s) ahead of origin/main` | — |
-| Squash | `git rebase -i origin/main` (your `$EDITOR` opens) | `--no-squash` |
-| Rebase | `git rebase origin/main` | always asks |
-| Changeset check | refuses to proceed without `.changeset/*.md` | `--no-changesets` (skipped) |
-| Version prediction | parses changesets, computes `vX.Y.Z` | — |
-| Green bar | `pnpm typecheck && pnpm lint && pnpm test` | — |
-| Push | `git push -u origin <branch>` or `--force-with-lease` | `--no-push` |
-| PR creation | `gh pr create --fill` (auto-fills title/body from commits) | `--no-pr` |
+| Pre-flight | on a feature branch, `origin` reachable, something to ship | (refuses if violated) |
+| Fetch | `git fetch --prune --tags origin main` | — |
+| Stage + squash | soft-resets onto `origin/main` and collapses every unpushed commit — and any staged change — into **one** commit; the message opens in your editor | — (always squashes) |
+| Changeset gate | needs a `.changeset/*.md`, or an explicit "internal-only" answer | `--no-changeset` |
+| Version prediction | parses changesets, computes `vX.Y.Z` | — (skipped for internal-only) |
+| Green bar | `pnpm verify` → typecheck · lint · test · build | — |
+| Push | `git push --force-with-lease origin <branch>` | — |
+| PR creation | **none** — the script prints the compare URL and you open the PR | n/a |
 
-Global flags (apply to either subcommand): `--dry-run`, `--yes`.
+Flags: `--dry-run` (print every step, change nothing), `--yes` / `-y` (skip the
+interactive confirms), `--no-changeset` / `--internal` (this change is
+internal-only: no version bump, nothing published to npm).
+
+The commit message opens in `$GIT_EDITOR`, then `$EDITOR`, then `$VISUAL`; only
+if you name none of those does it fall back to `core.editor` and then
+`vi`/`nano`. The editor is handed to git as `GIT_EDITOR`, so a global
+`core.editor = vim` can never outrank the one you picked. For an unattended
+run, `GIT_EDITOR=true` keeps the script's default message.
 
 ### 5.2 `bin/release.sh tag` — run on `main` after the bot's version PR merges
 
@@ -333,14 +354,21 @@ What it does:
 5. Pushes the tag (NOT main; main is already on `origin` via the version PR merge).
 6. Optional: `--release` flag also runs `gh release create vX.Y.Z --generate-notes` for the GitHub Release page.
 
+**In this repo, CI already does this.** `changeset publish` creates the
+annotated `vX.Y.Z` tag and pushes it, and the changesets action creates the
+matching GitHub Release. So after a release the tag is already on `origin` and
+this subcommand refuses (*"Tag vX.Y.Z already exists on origin"*) — which is
+fine: the tag and the Release page are both already there. Use the script only
+when you need to create the tag yourself.
+
 ### 5.3 The two-subcommand invariant
 
 ```
-bin/release.sh prepare  →  runs on feat/*       →  ends with PR opened on GitHub
-bin/release.sh tag      →  runs on main         →  ends with annotated vX.Y.Z tag pushed
+bin/release.sh ship  →  runs on feat/*       →  ends with the branch pushed (you open the PR)
+bin/release.sh tag   →  runs on main         →  ends with an annotated vX.Y.Z tag pushed
 ```
 
-**Never run `prepare` on main** (the script refuses). **Never run `tag` on a feature branch** (the script refuses). Both refuse a dirty tree. Both bail out cleanly on any error.
+**Never run `ship` on main** (the script refuses). **Never run `tag` on a feature branch** (the script refuses). `ship` takes a dirty tree in stride — it stages everything and folds it into the single commit — while `tag` refuses a dirty tree. Both bail out cleanly on any error.
 
 ---
 
@@ -391,7 +419,7 @@ The `publish` step is:
 - `pnpm run build`: tsup bundles ESM + CJS + `.d.ts`, then `scripts/prepend-use-client.mjs` prepends `"use client"`
 - `scripts/publish-with-npm.mjs`: points changesets at the npm CLI (changesets would otherwise publish with pnpm, which has no OIDC support), drops setup-node's auth placeholder, and runs `changeset publish`
 - `changeset publish`: uploads `./dist/` to the npm registry with `npm publish`, authenticated by the runner's OIDC identity — npm mints a short-lived publish token and the provenance attestation (`NPM_CONFIG_PROVENANCE=true`)
-- `changeset publish` also runs `git tag vX.Y.Z` (lightweight) and pushes it — that's why the script's `tag` subcommand is "optional polish" not "required for publishing"
+- `changeset publish` also creates the **annotated** `vX.Y.Z` tag and pushes it, and the changesets action creates the matching GitHub Release — so by the time the publish lands, the tag and the Release page already exist
 
 ### Required GitHub secrets
 
@@ -424,9 +452,11 @@ Annotated tags vs lightweight:
 | Stores message | ✗ | ✓ |
 | Works with `git describe` | sometimes | ✓ |
 | Used by `gh release create` | weak | ✓ |
-| Used by Changesets | ✓ (lightweight is the default) | ✓ |
+| Used by Changesets | ✓ | ✓ — changesets creates an annotated tag |
 
-`bin/release.sh tag` always creates an annotated tag; `changeset publish` creates a lightweight one. Both work; the script's annotated tag is for human-readable git history, not for npm.
+Both `bin/release.sh tag` and `changeset publish` create an **annotated** tag — changesets' tag carries the version as its message and is pushed by the CI runner. The practical consequence: after a CI publish the tag is already on `origin`, so `bin/release.sh tag` refuses (*"Tag vX.Y.Z already exists on origin"*). That's expected — CI owns the tag and the Release page.
+
+A lightweight tag is fine for a local bookmark, but never for a release: it stores no tagger, no date and no message, and `gh release create` treats it poorly.
 
 ---
 
@@ -439,7 +469,7 @@ A single change flows through these states. Use this table to debug where you're
 | 0 | local | you | `git checkout -b feat/<name>`, develop |
 | 1 | local | you | `pnpm changeset` (records change in `.changeset/*.md`) |
 | 2 | local | you | `git add && git commit` |
-| 3 | local | you | `bin/release.sh prepare` (squash + rebase + green-bar + push + PR) |
+| 3 | local | you | `bin/release.sh ship` (squash + changeset gate + green-bar + push) |
 | 4 | GitHub PR | reviewers | review, CI green, **merge** the feature PR |
 | 5 | GitHub Actions | `release.yml` | detects changeset, opens bot PR "release: version packages" |
 | 6 | GitHub PR | you | review the CHANGELOG diff in the bot's PR, **merge** it |
@@ -472,7 +502,7 @@ After fixing, **Re-run jobs** on the failed `release.yml` run in the Actions tab
 
 ### "Conflicts that must be resolved" on a PR
 
-Your branch fell behind `origin/main`. Run `bin/release.sh prepare` — its interactive rebase step handles this. Or do it manually:
+Your branch fell behind `origin/main`. `bin/release.sh ship` soft-resets onto `origin/main` and stops with a git conflict if the same files changed on both sides. Rebase first, then re-run it:
 
 ```bash
 git fetch origin main
@@ -486,13 +516,23 @@ git push --force-with-lease
 
 Check the Actions tab — the workflow should have a run on the merge commit. If it shows "skipped", the bot didn't think there were any pending publishes (e.g., you double-merged or the version didn't actually change). Re-run the latest release.yml job; `changeset publish` is idempotent and will skip if the version is already on npm.
 
-### `bin/release.sh prepare` says "No commits to release"
+### `bin/release.sh ship` says "Nothing to ship"
 
-You're on a feature branch with 0 commits ahead of `origin/main` — nothing to ship. Switch to the right branch.
+Clean tree and no unpushed commits — there's nothing for it to push. Make a change or commit one first.
+
+### `bin/release.sh ship` says "No .changeset/*.md found on this branch"
+
+The changeset gate. Three ways out:
+
+- it's a **user-facing** change → run `pnpm changeset`, then re-run `ship`;
+- it's **internal-only** (tooling, CI, docs) → re-run with `--no-changeset`, or answer `y` to the prompt the script asks;
+- you're running unattended with `--yes` → the script stops and names both options instead of guessing, so add a changeset or pass `--no-changeset`.
+
+With `--no-changeset` the merge opens no version PR and nothing is published to npm.
 
 ### `bin/release.sh tag` says "Tag vX.Y.Z already exists locally/on origin"
 
-The version in `package.json` is the same as a previous release. Either you double-bumped, or you need to actually bump the version (the bot does this via changesets). If you really want to recreate the tag locally: `git tag -d vX.Y.Z`, but never delete a tag that's on `origin` — that breaks consumers' "install at exact version" behavior.
+Expected after a CI publish: `changeset publish` already created the annotated tag and pushed it, and the changesets action already created the GitHub Release. Nothing is missing — skip the tag. If you genuinely need to recreate it locally, `git tag -d vX.Y.Z`, but never delete a tag that's on `origin` — that breaks consumers' "install at exact version" behavior.
 
 ---
 
@@ -501,7 +541,7 @@ The version in `package.json` is the same as a previous release. Either you doub
 1. **One changeset per logical change.** If your PR has two unrelated improvements, write two `.changeset/*.md` files (both will be consumed by the same bot PR, producing one combined entry in CHANGELOG.md under the same version).
 2. **Be honest in changeset summaries.** They become the public CHANGELOG. Write for consumers, not for yourself.
 3. **Commit messages ≠ changeset summaries.** Commit messages describe code history (`fix: clamp thumb radius to 0 for size=0`). Changeset summaries describe user-facing impact (`Fix Scrollbar throwing when size is 0`). Both matter; they're for different audiences.
-4. **Always `bin/release.sh prepare`** — even for one-commit branches. It catches forgotten changesets and runs the green-bar for you.
+4. **Always `bin/release.sh ship`** — even for one-commit branches. It catches forgotten changesets and runs the green-bar for you. For an internal-only change, add `--no-changeset` so the gate knows you meant it.
 5. **Don't push directly to `main`.** The repo is branch-protected; it'll reject your push anyway, and if it didn't, the bot wouldn't get a chance to open its version PR.
 6. **For breaking changes, lead with the breaking impact in the changeset summary.** Example: `BREAKING: <Prop> renamed to <NewProp>. Codemod: …`.
 7. **Rotate `CHANGESETS_TOKEN` annually.** Tokens don't expire automatically; set calendar reminders. (There is no npm token to rotate — publishing uses OIDC.)
@@ -528,7 +568,7 @@ The version in `package.json` is the same as a previous release. Either you doub
 | `.github/workflows/docs.yml` | VitePress + Storybook deploy to GitHub Pages |
 | `.changeset/` | Holds pending changesets; README + config.json always present |
 | `.changeset/config.json` | Changesets config (`baseBranch: main`, `access: public`) |
-| `bin/release.sh` | Local helper: `prepare` and `tag` subcommands |
+| `bin/release.sh` | Local helper: `ship` and `tag` subcommands |
 | `scripts/prepend-use-client.mjs` | Post-build: adds `"use client"` to bundle for RSC compatibility |
 | `scripts/publish-with-npm.mjs` | Publish step: points changesets at the npm CLI so the publish can use OIDC trusted publishing |
 | `tsup.config.ts` | Bundle config (ESM + CJS + .d.ts) |

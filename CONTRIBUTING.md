@@ -11,6 +11,8 @@ pushes to `main` directly.
 2. Create a branch: `git checkout -b feat/thing` (or `fix/…`, `docs/…`).
 3. Make your change; keep the green bar clean (see below).
 4. Add a **changeset** for any user-facing change (see [Changesets](#changesets)).
+   Internal-only changes — tooling, CI, docs — need none: ship them with
+   `bin/release.sh ship --no-changeset`.
 5. Open a PR into `main`. CI runs `typecheck · lint · test · build`; a maintainer
    reviews and merges.
 
@@ -52,6 +54,10 @@ pnpm changeset
 
 Commit the generated file with your PR. Releases are published automatically from
 `main` by the Release workflow when the "Version Packages" PR is merged.
+
+A change that isn't visible to consumers — the release helper, CI, docs — needs
+no changeset. `bin/release.sh ship --no-changeset` declares that up front, so the
+merge opens no version PR and nothing is published to npm.
 
 ## Commit style
 
