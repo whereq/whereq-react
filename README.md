@@ -383,7 +383,7 @@ webkit enhancement; Firefox shows the thin scrollbar consistently.
 ## Contributing & releasing
 
 Issues and PRs welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md). We ship from a
-`dev` → `main` → tag pipeline; see [RELEASING.md](./RELEASING.md). This is the first
+PR-only `main` → npm pipeline; see [RELEASING.md](./RELEASING.md). This is the first
 component in WhereQ's frontend library; more primitives are on the way.
 
 ## License

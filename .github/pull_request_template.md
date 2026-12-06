@@ -1,6 +1,7 @@
 <!--
-  Thanks for contributing to @whereq/react! PRs target `dev` (not `main`).
-  Keep the title in Conventional Commit form, e.g. "feat(scrollbar): add autoHide".
+  Thanks for contributing to @whereq/react! PRs target `main` — the only
+  long-lived branch. Keep the title in Conventional Commit form, e.g.
+  "feat(scrollbar): add autoHide".
 -->
 
 ## Summary
