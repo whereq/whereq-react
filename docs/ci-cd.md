@@ -53,7 +53,7 @@ There is exactly **one long-lived branch: `main`**. Everything flows through it 
                   fix/*  ──┘
 ```
 
-- **Every PR targets `main`.** The `dev` branch still exists on the remote, but it is dormant — nothing is merged into it and no PR targets it. The workflows only trigger on `main`, so it can be deleted whenever nobody needs it any more.
+- **Every PR targets `main`.** There is no `dev` branch — it was removed once it went dormant: nothing was ever merged into it and no PR ever targeted it. The workflows only trigger on `main`.
 - **`main` is protected.** Direct pushes fail; only PRs land here.
 - **The changesets bot opens a "release" PR.** This is a second PR you'll review and merge after your feature PR — it's what actually bumps the version and triggers publishing.
 
