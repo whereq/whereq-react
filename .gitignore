@@ -12,3 +12,8 @@ coverage
 .idea
 .vscode/*
 !.vscode/extensions.json
+
+# Agent files (CLAUDE.md, .claude/skills) are not kept in this repo; they live
+# in whereq-universe/projects/whereq-react and are symlinked in locally.
+/CLAUDE.md
+.claude/*
